@@ -48,11 +48,10 @@ pip install -r requirements.txt
 | **Linear, multi-feature (v2)** | WBGT now, 1 h ago, 2 h ago, hour of day (sin/cos) | **0.415** | **15% better** |
 | Linear, + weather | v2 + temperature, humidity, wind, solar radiation | 0.417 | 15% better (no gain over v2) |
 
-![Baseline](dashboard/model_baseline.png)
-![1-feature model](dashboard/model_1feature.png)
-![Multi-feature model](dashboard/model_multi.png)
-![Multi-feature + weather model](dashboard/model_weather.png)
-![MAE comparison](dashboard/model_comparison.png)
+
+![1-feature model](dashboard/model_v1.png)
+![Multi-feature model](dashboard/model_v2.png)
+![Multi-feature + weather model](dashboard/model_v3.png)
 
 ### Findings
 - **One feature isn't enough.** With only "WBGT now", the model learns w ≈ 0.96 and b ≈ 1.32, which is almost a copy of the current value. Its predictions run about one hour behind reality, especially at sunrise and sunset.
