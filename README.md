@@ -106,6 +106,44 @@ The learning curve plateaus at ~6,000 hours of training data, once a full summer
 **4. The model runs with numpy alone.**
 The final model is exported to `src/model.json` as feature names, weights and a bias. A 4-line numpy function reproduces scikit-learn's predictions exactly, so the Arduino UNO Q needs only numpy and the JSON file to forecast WBGT.
 
+
+## Heat-alert classifier: "will WBGT reach 32 °C in the next 3 hours?"
+
+**Label:** 1 if the highest WBGT in the next 3 hours is ≥ 32 °C (close to the 32.2 °C "black flag" level used to stop strenuous outdoor activity), otherwise 0.
+**Features:** the same 10 inputs as the forecast model (WBGT now, 1 h and 2 h ago, hour of day, temperature, humidity, wind, solar radiation, next-hour solar radiation), scaled with z-scores.
+**Split:** train before May 2024, validation May 2024 to April 2025 (used to choose the threshold and compare models), test on the unseen summer of 2025.
+**Model:** logistic regression. The alert fires when the predicted probability is ≥ 0.4, chosen on validation to catch at least 90% of dangerous periods.
+
+### Results on summer 2025 (test)
+
+| Method | Recall | Precision |
+|---|---|---|
+| Simple rule: "alert if WBGT is already ≥ 31 °C" | 0.75 | 0.74 |
+| **Logistic regression (threshold 0.4)** | **0.87** | **0.90** |
+
+- **Recall:** of all the periods that really became dangerous, the share that got a warning.
+- **Precision:** of all the warnings raised, the share that were real.
+
+The classifier beats the simple rule on both: it catches more of the danger **and** raises fewer false alarms, because it also sees the trend, the sun and the time of day. The threshold was chosen on summer 2024 for 0.90 recall; on the unseen summer of 2025, recall was 0.87 with 0.90 precision.
+
+| | Predicted: no alert | Predicted: alert |
+|---|---|---|
+| **Actually safe** | 2,283 | 116 (false alarms) |
+| **Actually dangerous** | 167 (missed) | 1,103 (caught) |
+
+### Comparing classifiers (validation, summer 2024)
+
+| Model | PR-AUC | Precision at 90% recall |
+|---|---|---|
+| Random forest | 0.947 | 0.84 |
+| Gradient boosting | 0.940 | 0.82 |
+| **Logistic regression** | 0.932 | 0.82 |
+| kNN (k = 15) | 0.917 | 0.80 |
+| Decision tree | 0.898 | 0.81 |
+
+All five models perform within a few points of each other, which suggests the problem is close to linear with these features. Random forest scored slightly higher (+2 points of precision at 90% recall), but logistic regression was kept: it's 10 weights and a bias instead of 200 trees, easy to explain, and runs on the UNO Q with numpy alone. It's exported to `src/alert_model.json` (weights, bias, scaler mean/std, threshold).
+
+
 ## Progress log
 - **Dec 8:** repo and Python set up; station working on the UNO Q (DHT11 + LEDs), tested with a hair dryer.
 - **Dec 14:** downloaded Sharjah hourly weather (May to Sep 2025) and wrote the WBGT function.
