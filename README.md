@@ -7,7 +7,7 @@ Zill measures temperature and humidity, estimates **WBGT** (wet-bulb globe tempe
 
 ## What it does
 - **Station:** a DHT11 sensor on an Arduino UNO Q reads temperature and humidity, estimates WBGT, and lights a green, yellow or red LED for the heat risk.
-- **Forecast:** a linear regression model predicts WBGT 1 hour ahead from recent readings and the time of day.
+- **Forecast:** a linear regression model predicts WBGT 1 hour ahead from recent WBGT, time of day, weather and the next hour's solar radiation (MAE 0.51 °C, 31% better than a no-change baseline). It's exported as JSON weights and runs with numpy alone.
 - **Planned:** a heat-alert classifier (logistic regression), a Streamlit dashboard, logging to SQLite, and on-device inference on the UNO Q's Linux side.
 
 ## Hardware
@@ -35,7 +35,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-## Model results: predicting WBGT 1 hour ahead
+## Model 1 results: predicting WBGT 1 hour ahead
 
 **Data:** hourly Sharjah weather from Open-Meteo, May to Sep 2025. WBGT is calculated with `wbgt_simple` (temperature and humidity only).
 **Split:** by date. The first 80% (May to Aug) is used for training and the last 20% (about September) for testing. The split is not random, so the model is always tested on a future it hasn't seen.
@@ -61,16 +61,64 @@ pip install -r requirements.txt
 
 ### Limitations and next steps
 - **`wbgt_simple` ignores sun and wind**, which drive real outdoor WBGT. It also produces values up to 39 °C, which is higher than realistic outdoor WBGT in the UAE. The next step is an outdoor WBGT estimate that includes solar radiation and wind, after which the weather features should start to matter.
+(addressed in Model 2)
 - **The test set is mostly September,** which is slightly cooler than peak summer.
+(addressed in Model 2)
 - **Only one summer of data so far.** More years would make the evaluation more reliable.
+(addressed in Model 2)
+
+
+## Model 2 results: predicting WBGT 1 hour ahead + next 1 hour ahead solar radiation
+
+**Data:** hourly Sharjah weather from Open-Meteo, increased dataset size from 1 summer to 3 summers from May 2023 - Sep 2025.  WBGT is calculated with `pywbgt.liljegrenWBGT` (time (UTC), latitude, longitude, solar radiation (W/m²), air pressure (hPa), air temperature (°C), dew point (°C), wind speed at 10 m (m/s), urban=1).
+**Split:** by date. The first about 83% (May 2023 - April 2025) is used for training and the last 17% (May to September 2025) for testing.
+**Metric:** mean absolute error (MAE) in °C on the test set. Lower is better.
+
+### Results with Liljegren WBGT (3 summers, tested on summer 2025)
+
+| Model | Features | Test MAE (°C) | vs baseline |
+|---|---|---|---|
+| Baseline | "next hour = this hour" | 0.735 | — |
+| Linear, 1 feature | WBGT now | 0.722 | 2% better |
+| Linear, multi-feature | WBGT now, 1 h ago, 2 h ago, hour of day (sin/cos) | 0.591 | 20% better |
+| Linear, + weather | multi-feature + temperature, humidity, wind, solar radiation | 0.545 | 26% better |
+| **Linear, + next-hour solar (v3)** | **+ weather + solar radiation forecast for the next hour** | **0.508** | **31% better** |
+
+![1-feature model](dashboard/lil_1feature.png)
+![Multi-feature model](dashboard/lil_multi.png)
+![Multi-feature + weather model](dashboard/lil_weather.png)
+![Final model (v3)](dashboard/lil_v3.png)
+![Simple formula vs Liljegren WBGT](dashboard/wbgt_compare.png)
+![Learning curve](dashboard/learning_curve.png)
+![Model-2 plot](dashboard/lil_v3.png)
+
+
+### Findings
+
+**1. Switching to the Liljegren method gives realistic WBGT.**
+Liljegren models the physics of a black globe and a wet wick using sun angle, solar radiation, wind, humidity and pressure. Nights now fall to ~27 °C, midday peaks reach 34–37 °C, and 13% of hours are at or above 32 °C. The hottest hours are all at 11:00–12:00 between July and September. Humid heat scores higher than hotter dry heat (42 °C humid > 44 °C dry), because sweat can't evaporate in humid air.
+
+**2. With a realistic target, weather features help.**
+Temperature, humidity, wind and solar radiation improved the model to 26% better than the baseline. Adding the next hour's solar radiation, which tells the model the sun is about to rise or set, brought it to **31% better (0.508 °C MAE)**. Raw errors are larger than with the old formula because Liljegren WBGT changes faster with the sun, so models are compared by improvement over the baseline.
+
+**3. More data won't improve this model.**
+The learning curve plateaus at ~6,000 hours of training data, once a full summer is included. The big drop comes from adding summer (variety), not from volume. The linear model is now limited by its features, not by the amount of data.
+
+**4. The model runs with numpy alone.**
+The final model is exported to `src/model.json` as feature names, weights and a bias. A 4-line numpy function reproduces scikit-learn's predictions exactly, so the Arduino UNO Q needs only numpy and the JSON file to forecast WBGT.
 
 ## Progress log
 - **Dec 8:** repo and Python set up; station working on the UNO Q (DHT11 + LEDs), tested with a hair dryer.
 - **Dec 14:** downloaded Sharjah hourly weather (May to Sep 2025) and wrote the WBGT function.
 - **Dec 15:** baseline, 1-feature and multi-feature forecast models; multi-feature model 15% better than baseline.
+- **Dec 16:** completed the Supervised ML course; wrote gradient descent in numpy.
+- **Dec 19:** switched to Liljegren outdoor WBGT with 3 summers of data; final model 31% better than baseline; learning curve; exported model.json.
 
 ## Learning
 The models were built alongside Andrew Ng's *Supervised Machine Learning: Regression and Classification* (DeepLearning.AI / Stanford, Coursera).
+Course certificate completed December 2026:
+Course certificate completed December 2026: [verify on Coursera](https://www.coursera.org/verify/ZA1WICBXR54F)
+
 
 ## License
 The hardware sketch uses DHTesp by beegee_tokyo, licensed under GPL-3.0 (see `hardware/LICENSE`).
