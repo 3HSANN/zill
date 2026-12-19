@@ -90,7 +90,6 @@ pip install -r requirements.txt
 ![Final model (v3)](dashboard/lil_v3.png)
 ![Simple formula vs Liljegren WBGT](dashboard/wbgt_compare.png)
 ![Learning curve](dashboard/learning_curve.png)
-![Model-2 plot](dashboard/lil_v3.png)
 
 
 ### Findings
