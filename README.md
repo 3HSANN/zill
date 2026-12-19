@@ -115,7 +115,7 @@ The final model is exported to `src/model.json` as feature names, weights and a 
 ## Learning
 The models were built alongside Andrew Ng's *Supervised Machine Learning: Regression and Classification* (DeepLearning.AI / Stanford, Coursera).
 Course certificate completed December 2026:
-[Coursera ZA1WICBXR54F.pdf](https://github.com/user-attachments/files/36586995/Coursera.ZA1WICBXR54F.pdf)
+(misc/Coursera_ZA1WICBXR54F.pdf)
 
 
 ## License
