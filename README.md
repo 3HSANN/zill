@@ -143,13 +143,43 @@ The classifier beats the simple rule on both: it catches more of the danger **an
 
 All five models perform within a few points of each other, which suggests the problem is close to linear with these features. Random forest scored slightly higher (+2 points of precision at 90% recall), but logistic regression was kept: it's 10 weights and a bias instead of 200 trees, easy to explain, and runs on the UNO Q with numpy alone. It's exported to `src/alert_model.json` (weights, bias, scaler mean/std, threshold).
 
+### WBGT surrogate: a small neural net on the board
+
+The forecast and alert models need the current outdoor WBGT as an input. On the laptop it comes from the Liljegren method via `pywbgt`, but that package can't be installed on the UNO Q: the App Lab container runs Python 3.13, `pywbgt` only ships ARM wheels for 3.10–3.12, and there's no compiler to build it from source.
+
+
+So I trained a **surrogate model** that learns to reproduce Liljegren WBGT from raw weather:
+
+- **Inputs (9):** temperature, dew point, wind speed, solar radiation, surface pressure, and hour/day-of-year as sin/cos pairs
+- **Target:** Liljegren outdoor WBGT (pywbgt), Sharjah hourly data
+- **Split:** train before May 2025, test May–Sep 2025 (same as the forecast model)
+
+| Model | Test MAE |
+|---|---|
+| Linear regression | 0.49 °C |
+| **MLP, 1 hidden layer of 16 ReLU units** | **0.17 °C** |
+
+**Why a neural net here?** WBGT isn't linear in the weather: the wet-bulb part depends on evaporation, which changes non-linearly with temperature and humidity, and the globe part depends on sunshine *and* wind together. A linear model can't bend to fit that; one small hidden layer can, and cut the error by about two thirds.
+
+**Running it on the board.** The net is tiny (9 → 16 → 1, 177 parameters), so it's exported to `wbgt_surrogate.json` (scaler mean/std, weights, biases) and the forward pass is a few lines of numpy:
+
+```python
+z = (x - mean) / std                       # same scaling as training
+hidden = np.maximum(0, z @ W1 + b1)         # 16 ReLU units
+wbgt = hidden @ W2 + b2                     # one output
+```
+
+The board's output matches the laptop to two decimals (29.59 °C on the same input), so the UNO Q computes WBGT from live weather with no extra packages beyond numpy.
+
 
 ## Progress log
 - **Dec 8:** repo and Python set up; station working on the UNO Q (DHT11 + LEDs), tested with a hair dryer.
 - **Dec 14:** downloaded Sharjah hourly weather (May to Sep 2025) and wrote the WBGT function.
 - **Dec 15:** baseline, 1-feature and multi-feature forecast models; multi-feature model 15% better than baseline.
 - **Dec 16:** completed the Supervised ML course; wrote gradient descent in numpy.
-- **Dec 19:** switched to Liljegren outdoor WBGT with 3 summers of data; final model 31% better than baseline; learning curve; exported model.json.
+- **Dec 19:** switched to Liljegren outdoor WBGT with 3 summers of data; final model 31% better than baseline; learning curve; exported `model.json`. Trained the heat-alert classifier (recall 0.87, precision 0.90 vs 0.75 / 0.74 for a simple rule) and exported `alert_model.json`.
+- **Dec 19 (evening):** both models running on the UNO Q with numpy only; DHT11 readings bridged from the sketch to Python. `pywbgt` can't install on the board, so I trained a WBGT surrogate neural net (MAE 0.17 °C vs 0.49 for linear) that matches the laptop on-board. Added permutation feature importance.
+- **Dec 20:** README sections for the surrogate and feature importance; dashboard design mockups (live readings, Three.js urban heat map, model monitor).
 
 ## Learning
 The models were built alongside Andrew Ng's *Supervised Machine Learning: Regression and Classification* (DeepLearning.AI / Stanford, Coursera).
