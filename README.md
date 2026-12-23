@@ -1,14 +1,23 @@
 # Zill: heat-stress station with ML forecasting
 
-Zill measures temperature and humidity, estimates **WBGT** (wet-bulb globe temperature, the standard heat-stress index), and shows the risk level on a traffic light. It also uses machine learning to **forecast WBGT ahead**. The models are trained on a laptop and are designed to run on the **Arduino UNO Q** itself.
+<img src="dashboard/zill_logo.png" width="96" alt="Zill logo: the Arabic word for shade">
 
-![Zill station](hardware/photos/PHOTO_NAME.jpg)
-<!-- Replace PHOTO_NAME.jpg with your best photo from hardware/photos/ -->
+*Zill (ظل) means "shade" in Arabic.*
+
+**Live dashboard:** https://zill-heat.streamlit.app/
+
+<img src="hardware/photos/zill-station-dashboard.jpg" width="600" alt="Zill station on a breadboard with its green LED lit, in front of the live dashboard">
+
+*The station and its live dashboard. Green means the forecast for the next hour is safe.*
+
+Zill measures temperature and humidity, estimates **WBGT** (wet-bulb globe temperature, the standard heat-stress index), and shows the risk level on a traffic light. It also uses machine learning to **forecast WBGT ahead**. The models are trained on a laptop and run on the **Arduino UNO Q** itself.
 
 ## What it does
-- **Station:** a DHT11 sensor on an Arduino UNO Q reads temperature and humidity, estimates WBGT, and lights a green, yellow or red LED for the heat risk.
-- **Forecast:** a linear regression model predicts WBGT 1 hour ahead from recent WBGT, time of day, weather and the next hour's solar radiation (MAE 0.51 °C, 31% better than a no-change baseline). It's exported as JSON weights and runs with numpy alone.
-- **Planned:** a heat-alert classifier (logistic regression), a Streamlit dashboard, logging to SQLite, and on-device inference on the UNO Q's Linux side.
+- **Runs on the edge.** Every hour the Arduino UNO Q fetches the weather, runs three machine learning models with numpy, and lights a green, yellow or red LED for the heat risk one hour ahead. The models run on the board, not in the cloud.
+- **Estimates WBGT.** A small neural net reproduces the Liljegren outdoor WBGT from raw weather (MAE 0.17 °C).
+- **Forecasts WBGT.** A linear regression model predicts it 1 hour ahead (MAE 0.51 °C, 31% better than a no-change baseline).
+- **Warns about heat.** A logistic regression model gives the chance that WBGT reaches 32 °C in the next 3 hours (recall 0.87, precision 0.90).
+- **Shows it live.** A public dashboard has the current WBGT, the forecast, the on-site sensor, the board's own results and a 3D WBGT map of Dubai and Sharjah.
 
 ## Hardware
 | Part | Connection |
@@ -17,15 +26,20 @@ Zill measures temperature and humidity, estimates **WBGT** (wet-bulb globe tempe
 | DHT11 temperature/humidity module | S → D2, + → 3V3, − → GND |
 | Green / yellow / red LEDs + 220 Ω resistors | D9 / D10 / D11 → GND rail |
 
-The sketch is in `hardware/`. It uses the [DHTesp](https://github.com/beegee-tokyo/DHTesp) library by beegee_tokyo (GPL-3.0), copied into the sketch folder because App Lab doesn't list it for the UNO Q. Adafruit's DHT library didn't produce readings on the UNO Q.
+<img src="hardware/photos/zill-hardware.jpg" width="500" alt="Arduino UNO Q wired to a DHT11 sensor and green, yellow and red LEDs">
+
+The sketch is in `hardware/uno_q/sketch/` and the board's Python app is in `hardware/uno_q/python/`. The sketch uses the [DHTesp](https://github.com/beegee-tokyo/DHTesp) library by beegee_tokyo (GPL-3.0). Its files are in `hardware/` because App Lab doesn't list it for the UNO Q. Adafruit's DHT library didn't produce readings on the UNO Q.
 
 ## Project structure
 ```
-data/        weather data (Open-Meteo) and calculated WBGT
-notebooks/   exploration and model experiments
-src/         reusable code: data download, WBGT function, models
-dashboard/   dashboard app and result plots
-hardware/    UNO Q sketch, DHTesp library, photos
+data/                  weather data (Open-Meteo) and calculated WBGT
+notebooks/             exploration and model experiments (01 to 05)
+src/                   data download, WBGT functions, exported models (JSON)
+dashboard/             Streamlit app (app.py, zill_core.py), requirements, result plots
+hardware/              DHTesp library and its license
+hardware/uno_q/sketch/ UNO Q sketch (microcontroller side)
+hardware/uno_q/python/ UNO Q app (main.py) and the three models (JSON)
+.streamlit/            dashboard theme
 ```
 
 ## Setup
@@ -172,6 +186,58 @@ wbgt = hidden @ W2 + b2                     # one output
 The board's output matches the laptop to two decimals (29.59 °C on the same input), so the UNO Q computes WBGT from live weather with no extra packages beyond numpy.
 
 
+## Live system
+
+<img src="dashboard/dashboard.png" width="800" alt="Zill dashboard with WBGT now, the forecast, the on-site sensor and a 3D map">
+
+```mermaid
+flowchart LR
+    OM[Open-Meteo weather] --> S
+    subgraph UNO Q
+        S[WBGT surrogate<br/>neural net] --> F[Forecast +1 h<br/>linear regression]
+        S --> A[Alert, next 3 h<br/>logistic regression]
+        F --> L[Green / yellow / red LED]
+        A --> L
+        F --> DB[(SQLite log)]
+        A --> DB
+        D[DHT11 sensor] --> DB
+    end
+    D --> TS[ThingSpeak]
+    F --> TS
+    TS --> W[Streamlit dashboard]
+    OM --> W
+```
+
+**On the board, every hour:**
+1. Fetch the last hours of Sharjah weather and the next hour's forecast from Open-Meteo.
+2. Turn the weather into WBGT for now, 1 h ago and 2 h ago with the surrogate.
+3. Run the forecast and alert models.
+4. Set the LED: **red** if the alert chance is at least 40% or the forecast is at least 32 °C, **yellow** if the forecast is at least 29 °C, otherwise **green**.
+5. Save the result to SQLite, one row per hour.
+
+The microcontroller side reads the DHT11 and drives the LEDs. The Linux side runs the models. The two talk over the Arduino Bridge. Every 5 minutes the board also sends the DHT11 reading and its latest WBGT, forecast and LED colour to ThingSpeak, because the dashboard can't reach a board on a home network.
+
+**The dashboard** runs a second copy of the same three JSON models on the same weather source. It shows live values, the results the board computed itself, a 24-hour replay of forecast against actual, and a map made by running the surrogate on 63 weather points and interpolating between them.
+
+To run it locally:
+```
+pip install -r dashboard/requirements.txt
+streamlit run dashboard/app.py
+```
+
+### Limitations
+- **Weather comes from a weather service, not from the station.** The DHT11 is indoors and has no sun or wind measurement, so it's shown on the dashboard but not used by the models.
+- **"Actual" WBGT in the live chart is the surrogate's estimate,** not a measurement from a WBGT meter.
+- **The forecast is slowest to react at sunrise and sunset,** when WBGT changes fastest. On 23 December the replay was off by about 1.4 °C at both times, against an average of 0.4 °C.
+- **The alert hasn't fired in real use yet.** The live system started in December, when WBGT is far below 32 °C. Its scores come from the summer 2025 test set.
+- **The map is regional, not street level,** and the surrogate was trained on Sharjah weather only.
+
+### Future work
+- Train on several UAE cities, then extend the map to the whole country.
+- Compare the board's own logged forecasts with what happened over a full summer.
+- Add an outdoor sensor with sun protection and a black globe to check the WBGT estimate.
+
+
 ## Progress log
 - **Dec 8:** repo and Python set up; station working on the UNO Q (DHT11 + LEDs), tested with a hair dryer.
 - **Dec 14:** downloaded Sharjah hourly weather (May to Sep 2025) and wrote the WBGT function.
@@ -180,10 +246,11 @@ The board's output matches the laptop to two decimals (29.59 °C on the same inp
 - **Dec 19:** switched to Liljegren outdoor WBGT with 3 summers of data; final model 31% better than baseline; learning curve; exported `model.json`. Trained the heat-alert classifier (recall 0.87, precision 0.90 vs 0.75 / 0.74 for a simple rule) and exported `alert_model.json`.
 - **Dec 19 (evening):** both models running on the UNO Q with numpy only; DHT11 readings bridged from the sketch to Python. `pywbgt` can't install on the board, so I trained a WBGT surrogate neural net (MAE 0.17 °C vs 0.49 for linear) that matches the laptop on-board. Added permutation feature importance.
 - **Dec 20:** README sections for the surrogate and feature importance; dashboard design mockups (live readings, Three.js urban heat map, model monitor).
+- **Dec 22:** live weather, hourly predictions, LEDs driven by the models, SQLite logging.
+- **Dec 23:** public Streamlit dashboard with on-site sensor, 24-hour replay and 3D map.
 
 ## Learning
 The models were built alongside Andrew Ng's *Supervised Machine Learning: Regression and Classification* (DeepLearning.AI / Stanford, Coursera).
-Course certificate completed December 2026:
 Course certificate completed December 2026: [verify on Coursera](https://www.coursera.org/verify/ZA1WICBXR54F)
 
 
