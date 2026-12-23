@@ -1,0 +1,31 @@
+{
+  "name": "wbgt_1h_forecast",
+  "features": [
+    "wbgt_outdoor",
+    "wbgt_lag1",
+    "wbgt_lag2",
+    "hour_sin",
+    "hour_cos",
+    "temperature_2m",
+    "relative_humidity_2m",
+    "wind_speed_10m",
+    "shortwave_radiation",
+    "sw_next"
+  ],
+  "weights": [
+    0.9649357776225953,
+    -0.24657219634911176,
+    0.03189921190307658,
+    0.033844087626845876,
+    -0.7470392699141579,
+    0.21879615258316887,
+    0.028167306847756143,
+    -0.004835691435410714,
+    -0.0048596176434393306,
+    0.0047349456085230114
+  ],
+  "bias": -1.6076167202789122,
+  "test_mae_c": 0.508,
+  "trained_on": "2023-05-01 to 2025-04-30",
+  "wbgt_method": "Liljegren (pywbgt)"
+}
