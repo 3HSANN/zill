@@ -25,6 +25,34 @@ c3.metric("Heat alert chance (3 h)", f"{p:.0%}")
 
 st.markdown(f"### Status: {['🟢 Safe', '🟡 Caution', '🔴 Heat alert'][led]}")
 
+# ---------- on-site sensor ----------
+import pandas as pd
+import requests
+CHANNEL_ID = 3628115           
+
+@st.cache_data(ttl=60)
+def get_sensor():
+    try:
+        r = requests.get(f"https://api.thingspeak.com/channels/{CHANNEL_ID}/feeds/last.json", timeout=10)
+        d = r.json()
+        return float(d["field1"]), float(d["field2"]), d["created_at"]
+    except Exception:                   # board or service offline: don't break the page
+        return None
+
+st.subheader("On-site sensor reading")
+sensor = get_sensor()
+if sensor:
+    t_in, h_in, ts = sensor
+    age = (pd.Timestamp.now(tz="UTC") - pd.Timestamp(ts)).total_seconds() / 60
+    s1, s2 = st.columns(2)
+    s1.metric("Temperature", f"{t_in:.1f} °C")
+    s2.metric("Humidity", f"{h_in:.0f} %")
+    st.caption(f"DHT11 on the Arduino UNO Q, indoors · {age:.0f} min ago"
+               + (" · ⚠️ board offline" if age > 15 else ""))
+else:
+    st.info("Sensor offline")
+
+
 # ---------- last 24 h chart ----------
 st.subheader("Last 24 hours: forecast vs actual")
 mae = (hist["Actual"] - hist["Forecast"]).abs().mean()
