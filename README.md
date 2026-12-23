@@ -12,9 +12,9 @@
 
 Zill measures temperature and humidity, estimates **WBGT** (wet-bulb globe temperature, the standard heat-stress index), and shows the risk level on a traffic light. It also uses machine learning to **forecast WBGT ahead**. The models are trained on a laptop and run on the **Arduino UNO Q** itself.
 
-![Zill replaying a hot day, with the LED going from red to yellow to green](hardware/photos/zill-demo.gif)
+![Zill replaying a hot day: a WBGT chart, then the board's LED going from red to yellow to green](hardware/photos/zill-demo.gif)
 
-*The UNO Q replaying the weather of 15 July 2025 through its three models. The LED goes from red (heat alert) to yellow (caution) to green (OK). Playback speed is edited.*
+*The models replaying the weather of 15 July 2025, then the UNO Q showing the same evening. The alert turns red at 08:00, two hours before WBGT passes 32 °C. Playback speed is edited.*
 
 ## What it does
 - **Runs on the edge.** Every hour the Arduino UNO Q fetches the weather, runs three machine learning models with numpy, and lights a green, yellow or red LED for the heat risk one hour ahead. The models run on the board, not in the cloud.
@@ -73,7 +73,6 @@ pip install -r requirements.txt
 
 ![1-feature model](dashboard/model_v1.png)
 ![Multi-feature model](dashboard/model_v2.png)
-![Multi-feature + weather model](dashboard/model_v3.png)
 
 ### Findings
 - **One feature isn't enough.** With only "WBGT now", the model learns w ≈ 0.96 and b ≈ 1.32, which is almost a copy of the current value. Its predictions run about one hour behind reality, especially at sunrise and sunset.
