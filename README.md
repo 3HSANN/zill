@@ -28,6 +28,10 @@ Zill measures temperature and humidity, estimates **WBGT** (wet-bulb globe tempe
 
 <img src="hardware/photos/zill-hardware.jpg" width="500" alt="Arduino UNO Q wired to a DHT11 sensor and green, yellow and red LEDs">
 
+[![Rotating 3D model of the Zill wiring](hardware/wiring-3d/zill-wiring.gif)](https://3hsann.github.io/zill/hardware/wiring-3d/)
+
+**[Open the interactive 3D wiring model](https://3hsann.github.io/zill/hardware/wiring-3d/)** to turn it around and pick a circuit to see its path. Wires are drawn shorter and tidier than on the real board.
+
 The sketch is in `hardware/uno_q/sketch/` and the board's Python app is in `hardware/uno_q/python/`. The sketch uses the [DHTesp](https://github.com/beegee-tokyo/DHTesp) library by beegee_tokyo (GPL-3.0). Its files are in `hardware/` because App Lab doesn't list it for the UNO Q. Adafruit's DHT library didn't produce readings on the UNO Q.
 
 ## Project structure

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zill station wiring</title>
+<meta name="claude:search" content="Interactive 3D wiring model of the Zill heat-stress station: an Arduino UNO Q, a breadboard, a DHT11 sensor and three LEDs with resistors. Drag to rotate, zoom, and pick a circuit to light up its path and dim the rest. A rotatable breadboard diagram on a dark desk.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#16201c);--ink:light-dark(#17211d,#eef3ef);--soft:light-dark(#55625b,#a9b8b0);--line:light-dark(#dde3df,#2d3b35);--on:light-dark(#eaf0ec,#24332c);--accent:light-dark(#c2410c,#ff8a57)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Space Grotesk",system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 340px;overflow:hidden}
+#view{position:relative;background:#35433c;overflow:hidden}
+canvas{display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+#tools{position:absolute;left:16px;bottom:16px;display:flex;flex-wrap:wrap;gap:8px}
+#tools button{background:#1d2823;color:#fff;border:1px solid #5b6b63;border-radius:8px;min-height:44px;padding:0 14px;font:inherit;font-size:15px;cursor:pointer}
+#tools button[aria-pressed=true]{background:#fff;color:#17211d;border-color:#fff}
+#wait{position:absolute;inset:0;display:grid;place-items:center;color:#fff;padding:24px;text-align:center}
+aside{padding:22px 20px;overflow-y:auto}
+h1{font-size:26px;line-height:1.1;margin:0 0 6px;font-weight:600}
+aside>p{margin:0 0 14px;color:var(--soft);font-size:15px}
+#list{display:grid;gap:4px}
+#list button{display:block;width:100%;text-align:left;background:none;color:inherit;border:0;border-top:1px solid var(--line);padding:11px 10px;font:inherit;cursor:pointer}
+#list button:hover{background:var(--on)}
+#list button[aria-pressed=true]{background:var(--on);border-radius:8px;border-color:transparent}
+#list b{font-weight:600;display:block;margin-bottom:3px}
+#list span{display:flex;gap:9px;align-items:center;font-size:14px;color:var(--soft)}
+#list i{flex:none;width:20px;height:6px;border-radius:3px;box-shadow:0 0 0 1px #8886}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media(max-width:760px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:56% 44%}aside{padding:16px}h1{font-size:22px}#tools{left:10px;bottom:10px;gap:6px}#tools button{padding:0 11px;font-size:14px}}
+</style>
+</head>
+<body>
+<div id="view">
+  <div id="wait">Loading the 3D model…</div>
+  <div id="tools">
+    <button id="spin" aria-pressed="true">Rotate</button>
+    <button id="labels" aria-pressed="true">Labels</button>
+    <button id="front">Front</button>
+    <button id="top">Top</button>
+  </div>
+</div>
+<aside>
+  <h1>Zill station wiring</h1>
+  <p>Drag to turn, scroll or pinch to zoom. Pick a circuit, or click a wire, to see its path.</p>
+  <div id="list"></div>
+</aside>
+
+<script>setTimeout(() => { const w = document.getElementById('wait'); if (w) w.textContent = 'The 3D model could not load. It needs WebGL and an internet connection.'; }, 20000);</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+// ---------- the wiring: edit this part if the station changes ----------
+// Board pins are names from the UNO Q headers. Breadboard holes are [row, column]:
+// rows a to e are the upper half, '-' is the ground rail along the back edge.
+const WIRES = [
+  {id:'gnd',    color:'#1b1b1b', from:'GND', to:['-',3],  h:44, text:'GND → − rail'},
+  {id:'purple', color:'#9b4fc0', from:'3V3', to:['b',4],  h:74, text:'3V3 → sensor +'},
+  {id:'gray',   color:'#9a9aa2', from:'D2',  to:['b',3],  h:40, text:'D2 → sensor S (signal)'},
+  {id:'brown',  color:'#7a4a30', from:['b',2],  to:['-',7],  h:24, text:'sensor − → − rail'},
+  {id:'red',    color:'#ee2f4b', from:'D11', to:['a',8],  h:56, text:'D11 → 220 Ω → LED long leg'},
+  {id:'orange', color:'#ff7420', from:['a',13], to:['-',10], h:20, text:'LED short leg → − rail'},
+  {id:'yellow', color:'#f7c414', from:'D10', to:['a',17], h:46, text:'D10 → 220 Ω → LED long leg'},
+  {id:'blue',   color:'#2458d6', from:['a',23], to:['-',21], h:20, text:'LED short leg → − rail'},
+  {id:'green',  color:'#0f9f7c', from:'D9',  to:['a',26], h:48, text:'D9 → 220 Ω → LED long leg'},
+  {id:'white',  color:'#f4f4f4', from:['a',31], to:['-',29], h:20, text:'LED short leg → − rail'},
+];
+// Each LED: resistor from column r0 to r1, LED legs in columns r1 (long) and r1+1 (short).
+const LEDS = [
+  {id:'ledR', color:'#ff2338', r0:8,  r1:12, name:'Red LED'},
+  {id:'ledY', color:'#ffd21a', r0:17, r1:22, name:'Yellow LED'},
+  {id:'ledG', color:'#25e03a', r0:26, r1:30, name:'Green LED'},
+];
+const CIRCUITS = [
+  {id:'green',  name:'Green LED: safe',     wires:['green','white'],  parts:['ledG'], cols:[26,30,31]},
+  {id:'yellow', name:'Yellow LED: caution', wires:['yellow','blue'],  parts:['ledY'], cols:[17,22,23]},
+  {id:'red',    name:'Red LED: danger',     wires:['red','orange'],   parts:['ledR'], cols:[8,12,13]},
+  {id:'dht',    name:'DHT11 temperature and humidity', wires:['gray','purple','brown'], parts:['dht'], cols:[2,3,4]},
+  {id:'ground', name:'Shared ground',       wires:['gnd','brown','orange','blue','white'], parts:[], cols:[]},
+];
+
+// ---------- scene (1 unit = 1 mm) ----------
+const view = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true});
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.NeutralToneMapping;
+view.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#35433c');
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture;
+scene.environmentIntensity = .55;
+const camera = new THREE.PerspectiveCamera(32, 1, 10, 3000);
+const controls = new OrbitControls(camera, renderer.domElement);
+const CENTER = new THREE.Vector3(76, 14, -14);
+controls.enableDamping = true;
+controls.minDistance = 90; controls.maxDistance = 620; controls.maxPolarAngle = 1.5;
+const sun = new THREE.DirectionalLight('#fff4e4', 2.4);
+sun.position.set(-20, 210, 110); sun.target.position.copy(CENTER); sun.castShadow = true;
+Object.assign(sun.shadow.camera, {left:-150, right:150, top:150, bottom:-150, near:20, far:500});
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .3;
+scene.add(sun, sun.target);
+
+const groups = {};                      // part id -> its group, so it can be dimmed
+const own = {};                         // each part gets its own copy of a shared material
+const group = id => groups[id] ??= scene.add(new THREE.Group()).children.at(-1);
+const mat = (color, o={}) => new THREE.MeshStandardMaterial({color, roughness:.6, ...o});
+const METAL = {metalness:.9, roughness:.35};
+function mesh(g, geo, m, x, y, z) {
+  const o = new THREE.Mesh(geo, own[g+m.uuid] ??= m.clone()); o.position.set(x, y, z);
+  o.castShadow = o.receiveShadow = true; group(g).add(o); return o;
+}
+const box = (g, w, h, d, m, x, y, z, r=0) =>
+  mesh(g, r ? new RoundedBoxGeometry(w, h, d, 3, r) : new THREE.BoxGeometry(w, h, d), m, x, y, z);
+const tube = (g, pts, r, m) => mesh(g, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length*24, r, 10), m, 0, 0, 0);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+function drawn(w, h, k, paint) {        // a canvas texture, w x h in mm, k pixels per mm
+  const c = Object.assign(document.createElement('canvas'), {width:w*k, height:h*k}), g = c.getContext('2d');
+  g.scale(k, k); paint(g);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t;
+}
+function decal(g, w, h, tex, x, y, z) {
+  const o = mesh(g, new THREE.PlaneGeometry(w, h), mat('#fff', {map:tex, transparent:true}), x, y, z);
+  o.rotation.x = -Math.PI/2; o.castShadow = false; return o;
+}
+
+const desk = mesh('desk', new THREE.PlaneGeometry(3000, 3000), mat('#35433c', {roughness:.95}), 0, 0, 0);
+desk.rotation.x = -Math.PI/2;
+scene.fog = new THREE.Fog('#35433c', 500, 1300);
+
+// ---------- breadboard ----------
+const BB = {w:166, d:55, h:8.5};
+const colX = c => 4.3 + (c-1)*2.54;
+const ROW = {'-':3.2, '+':5.74, a:12.6, b:15.14, c:17.68, d:20.22, e:22.76, f:30.38, g:32.92, h:35.46, i:38, j:40.54, '-2':48.2, '+2':50.74};
+const hole = ([r, c], y=BB.h) => V(colX(c), y, ROW[r]);
+box('bb', BB.w, BB.h, BB.d, mat('#f1f0ea', {roughness:.7}), BB.w/2, BB.h/2, BB.d/2, .8);
+decal('bb', BB.w, BB.d, drawn(BB.w, BB.d, 12, g => {
+  g.fillStyle = '#d3d1c9'; g.fillRect(0, 25.3, BB.w, 2.6);          // centre gap
+  const line = (y, col) => { g.fillStyle = col; g.fillRect(4, y, 77, .5); g.fillRect(86, y, 76, .5); };
+  line(1.2, '#3b7fd0'); line(7.6, '#e0455a'); line(46.2, '#3b7fd0'); line(52.6, '#e0455a');
+  g.font = '600 2.6px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const x of [1.9, 164]) {
+    g.fillStyle = '#3b7fd0'; g.fillText('−', x, 3.2); g.fillText('−', x, 48.2);
+    g.fillStyle = '#e0455a'; g.fillText('+', x, 5.9); g.fillText('+', x, 50.9);
+  }
+  g.fillStyle = '#77756d'; g.font = '1.8px sans-serif';
+  for (const r of 'abcdefghij') g.fillText(r, 1.8, ROW[r]);
+  for (const c of [1,5,10,15,20,25,30,35,40,45,50,55,60]) { g.fillText(c, colX(c), 10.2); g.fillText(c, colX(c), 43); }
+  const dot = (x, y) => { g.fillStyle = '#b9b7ae'; g.fillRect(x-.75, y-.75, 1.5, 1.5); g.fillStyle = '#33322e'; g.fillRect(x-.48, y-.48, .96, .96); };
+  for (let c = 1; c <= 63; c++) {
+    for (const r of 'abcdefghij') dot(colX(c), ROW[r]);
+    if (c > 2 && c < 62 && (c-2) % 6) for (const r of ['-','+','-2','+2']) dot(colX(c), ROW[r]);
+  }
+}), BB.w/2, BB.h+.05, BB.d/2);
+
+// ---------- UNO Q (68.6 x 53.3 mm, turned so the digital pins face the breadboard) ----------
+const UX = 31, UZ = -84.3, UW = 68.58, UD = 53.34, UY = 5;
+const mil = (X, Y) => [UX + (2700-X)*.0254, UZ + Y*.0254];          // standard UNO pin grid
+const PINS = {};
+['D0','D1','D2','D3','D4','D5','D6','D7'].forEach((n, i) => PINS[n] = mil(2500-i*100, 2000));
+['D8','D9','D10','D11','D12','D13','GND','AREF','SDA','SCL'].forEach((n, i) => PINS[n] = mil(1640-i*100, 2000));
+['BOOT','IOREF','RESET','3V3','5V','GND ','GND  ','VIN'].forEach((n, i) => PINS[n] = mil(1100+i*100, 100));
+['A0','A1','A2','A3','A4','A5'].forEach((n, i) => PINS[n] = mil(2000+i*100, 100));
+const HEAD = UY + 1.6 + 8.5;                                        // top of the headers
+box('uno', UW, 1.6, UD, mat('#12395c', {roughness:.45}), UX+UW/2, UY+.8, UZ+UD/2, .5);
+decal('uno', UW, UD, drawn(UW, UD, 16, g => {
+  g.fillStyle = '#14436b'; g.fillRect(.6, .6, UW-1.2, UD-1.2);
+  g.strokeStyle = '#1d5583'; g.lineWidth = .25;
+  for (let i = 0; i < 16; i++) { g.beginPath(); g.moveTo(30+i*1.3, 21); g.lineTo(30+i*1.3, 25+i%5); g.lineTo(34+i*1.6, 44); g.stroke(); }
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 1.55px sans-serif';
+  for (const [n, [x, z]] of Object.entries(PINS)) {
+    const top = z < UZ+10;
+    g.save(); g.translate(x-UX, top ? z-UZ+3.4 : z-UZ-3.3); g.rotate(-Math.PI/2);
+    g.textAlign = top ? 'right' : 'left'; g.fillText(n.trim().replace(/^D(?=\d)/, ''), top ? 1.2 : -1.2, 0); g.restore();
+  }
+  g.font = '700 3.4px sans-serif'; g.fillText('UNO Q', 45.5, 23.6);
+  g.fillStyle = '#0b2438';
+  for (const [x, y] of [[2.6,7.6],[2.6,35.6],[53.3,2.6],[52,50.8]]) { g.beginPath(); g.arc(x, y, 1.6, 0, 7); g.fill(); }
+}), UX+UW/2, UY+1.66, UZ+UD/2);
+const at = (px, py) => [(px-145)/8.2, (py-815)/8.2];                // position read off the photo
+const chip = (x0, y0, x1, y1, h, m, r=0) => { const [a, b] = at(x0, y0), [c, d] = at(x1, y1); return box('uno', c-a, h, d-b, m, (a+c)/2, UY+1.6+h/2, (b+d)/2, r); };
+const black = mat('#17191c', {roughness:.5}), white = mat('#ecebe6');
+for (const n of Object.values(PINS)) {
+  box('uno', 2.5, 8.5, 2.5, black, n[0], UY+1.6+4.25, n[1]);
+  const s = box('uno', 1, .1, 1, mat('#000', {roughness:1}), n[0], HEAD+.02, n[1]); s.castShadow = false;
+}
+const dotGeo = new THREE.BoxGeometry(1.1, .5, 1.1), led8 = new THREE.InstancedMesh(dotGeo, mat('#f3efe0'), 104), M = new THREE.Matrix4();
+for (let i = 0; i < 104; i++) { const [x, z] = at(496+(i%13)*17, 180+Math.floor(i/13)*16); led8.setMatrixAt(i, M.makeRotationY(.8).setPosition(x, UY+1.95, z)); }
+group('uno').add(led8);
+chip(401, 215, 440, 276, 4.2, white, .4);                            // Qwiic connector
+chip(814, 170, 914, 303, 2.2, mat('#cfd2d2', {metalness:.6, roughness:.4}), .3);   // radio
+chip(717, 205, 765, 265, 2.6, mat('#6b665f'), .6);                   // inductor
+chip(505, 395, 563, 465, 1.2, black);                                // microcontroller
+chip(640, 322, 724, 498, 1.4, black);                                // Linux processor and memory
+chip(812, 402, 846, 436, 1, black);
+chip(885, 503, 942, 550, 1.6, mat('#d8d6cc', {metalness:.4}), .2);   // button
+for (let i = 0; i < 6; i++) { const [x, z] = at(422+(i%2)*20, 332+Math.floor(i/2)*21); box('uno', 2.4, 2.5, 2.4, black, x, UY+2.8, z); box('uno', .64, 8, .64, mat('#d9b45a', METAL), x, UY+6, z); }
+for (let i = 0; i < 10; i++) { const [x, z] = at(770+(i%5)*20, 487+Math.floor(i/5)*20); box('uno', 2.4, 2.5, 2.4, black, x, UY+2.8, z); }
+const [ux, uz] = at(945, 427);
+box('uno', 10.5, 3.3, 9, mat('#c9cbcc', METAL), ux, UY+3.3, uz, 1.2);
+box('uno', 20, 6.5, 11, mat('#202225'), ux+15, UY+3.4, uz, 2);       // USB-C plug and cable
+tube('uno', [V(ux+24, UY+3.4, uz), V(ux+40, UY+2, uz-2), V(ux+62, 3, uz-24), V(ux+68, 3, uz-90), V(ux+72, 3, uz-400), V(ux+76, 3, uz-1100)], 2.3, mat('#8d9091', {roughness:.9}));
+for (const [X, Z] of [[3,3],[65,3],[3,50],[65,50]]) box('uno', 5, 5, 5, black, UX+X, 2.5, UZ+Z, .8);
+
+// ---------- sensor module: back of the board faces the front, blue sensor behind it ----------
+{
+  const x = colX(3), z = ROW.e + .4, y0 = BB.h + 1.5;
+  box('dht', 15.5, 28, 1.6, mat('#14161a', {roughness:.45}), x, y0+14, z);
+  box('dht', 12.4, 15.8, 5.6, mat('#2fa9c9', {roughness:.5}), x, y0+20, z-3.6, .5);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(15.5, 28), mat('#fff', {transparent:true, map:drawn(15.5, 28, 24, g => {
+    g.strokeStyle = '#e8e8e8'; g.lineWidth = .35; g.beginPath(); g.arc(7.75, 8, 6.4, 0, 7); g.stroke();
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '600 2.3px sans-serif'; g.fillText('DHT11', 7.75, 8.8);
+    g.fillStyle = '#cdb87a'; for (const X of [5.21, 7.75, 10.29]) { g.beginPath(); g.arc(X, 25.9, .85, 0, 7); g.fill(); }
+    g.fillStyle = '#b9bcc0'; g.beginPath(); g.arc(7.75, 18.4, 1.7, 0, 7); g.fill(); g.fillStyle = '#35433c'; g.beginPath(); g.arc(7.75, 18.4, 1.1, 0, 7); g.fill();
+    g.fillStyle = '#fff'; g.font = '700 2.6px sans-serif'; g.fillText('−', 5.21, 24); g.fillText('S', 7.75, 24); g.fillText('+', 10.29, 24);
+  })}));
+  face.position.set(x, y0+14, z+.86); group('dht').add(face);
+  for (const c of [2, 3, 4]) box('dht', .64, 5, .64, mat('#d8d8d8', METAL), colX(c), BB.h+1.2, ROW.e);
+}
+
+// ---------- LEDs and 220 ohm resistors ----------
+const steel = mat('#cfd3d6', METAL);
+for (const L of LEDS) {
+  const xa = colX(L.r1), x = xa+1.27, y = BB.h+15, z = ROW.e;
+  const glass = new THREE.MeshPhysicalMaterial({color:L.color, roughness:.18, transparent:true, opacity:.88, emissive:L.color, emissiveIntensity:0, clearcoat:.6});
+  L.mat = mesh(L.id, new THREE.CylinderGeometry(2.5, 2.5, 5.6, 32), glass, x, y+2.8, z).material;
+  mesh(L.id, new THREE.SphereGeometry(2.5, 32, 16, 0, 7, 0, Math.PI/2), glass, x, y+5.6, z);
+  mesh(L.id, new THREE.CylinderGeometry(2.9, 2.9, 1, 32), glass, x, y+.4, z);
+  for (const X of [xa, xa+2.54]) box(L.id, .5, 16, .5, steel, X, BB.h+7.5, z);
+  L.light = new THREE.PointLight(L.color, 0, 60, 1.6); L.light.position.set(x, y+7, z+7); scene.add(L.light);
+  const x0 = colX(L.r0), rz = ROW.c, ry = BB.h+6, mid = (x0+xa)/2;
+  const body = mesh(L.id, new THREE.CapsuleGeometry(1.15, 4.2, 6, 20), mat('#5fb2dd', {roughness:.4}), mid, ry, rz); body.rotation.z = Math.PI/2;
+  ['#d02a2a','#d02a2a','#111','#111','#7a4a22'].forEach((c, i) => {   // 220 ohm, 1 %: red red black black brown
+    const b = mesh(L.id, new THREE.CylinderGeometry(1.2, 1.2, .34, 20), mat(c), mid-2+i*(i > 3 ? 1.05 : .95), ry, rz); b.rotation.z = Math.PI/2;
+  });
+  for (const [e, s] of [[x0, -1], [xa, 1]]) tube(L.id, [V(mid+s*2.6, ry, rz), V((mid+s*2.6+e)/2, ry, rz), V(e, ry-1.6, rz), V(e, BB.h-1, rz)], .28, steel);
+}
+
+// ---------- jumper wires ----------
+const end = p => typeof p === 'string' ? V(PINS[p][0], HEAD, PINS[p][1]) : hole(p);
+for (const w of WIRES) {
+  const a = end(w.from), b = end(w.to), m = mat(w.color, {roughness:.42}), H = 13;
+  for (const p of [a, b]) { box(w.id, 2.3, H, 2.3, black, p.x, p.y+H/2+.6, p.z, .2); box(w.id, .64, 2, .64, steel, p.x, p.y, p.z); }
+  const A = a.clone().setY(a.y+H), B = b.clone().setY(b.y+H);
+  const curve = new THREE.CubicBezierCurve3(A, A.clone().setY(A.y+w.h), B.clone().setY(B.y+w.h), B);
+  mesh(w.id, new THREE.TubeGeometry(curve, 80, .85, 12), m, 0, 0, 0).userData.wire = w.id;
+  const fat = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 2.6, 6), new THREE.MeshBasicMaterial({visible:false}));
+  fat.userData.wire = w.id; group(w.id).add(fat);                    // easier to click
+  w.ends = [A, B];
+}
+
+// ---------- glowing strips: which holes are joined inside the breadboard ----------
+const strips = {};
+const strip = (id, w, d, x, z) => {
+  const s = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({color:'#ff8a2a', transparent:true, opacity:.55, depthWrite:false}));
+  s.rotation.x = -Math.PI/2; s.position.set(x, BB.h+.12, z); s.visible = false; scene.add(s); strips[id] = s;
+};
+for (const c of new Set(CIRCUITS.flatMap(c => c.cols))) strip(c, 2, 12.4, colX(c), ROW.c);
+strip('rail', 77, 2.2, 42.5, ROW['-']);
+
+// ---------- labels ----------
+function label(text, pos, size=5) {
+  const g0 = document.createElement('canvas').getContext('2d'), f = '500 44px "Space Grotesk",system-ui,sans-serif';
+  g0.font = f; const w = g0.measureText(text).width+36, c = g0.canvas; c.width = w; c.height = 68;
+  g0.font = f; g0.fillStyle = '#fff'; g0.beginPath(); g0.roundRect(0, 0, w, 68, 16); g0.fill();
+  g0.fillStyle = '#17211d'; g0.textBaseline = 'middle'; g0.fillText(text, 18, 36);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({map:t, depthTest:false, toneMapped:false, fog:false}));
+  s.scale.set(size*w/68, size, 1); s.position.copy(pos); s.renderOrder = 9; scene.add(s); return s;
+}
+await document.fonts?.load('500 44px "Space Grotesk"').catch(() => {});
+const partLabels = [
+  label('Arduino UNO Q', V(UX+UW-14, UY+14, UZ+8)),
+  label('DHT11 sensor', V(colX(3)-3, BB.h+35, ROW.e)),
+  ...LEDS.map(L => label(L.name, V(colX(L.r1)+1.3, BB.h+29, ROW.e), 4.2)),
+  label('− rail (ground)', V(118, BB.h+5, ROW['-']), 4.4),
+];
+const pinName = p => typeof p === 'string' ? p : p[0] === '-' ? '− rail' : null;
+for (const w of WIRES) w.tags = [w.from, w.to].map((p, i) => pinName(p) && p[0] !== '-' ? label(pinName(p), w.ends[i].clone().add(V(0, 5, 0)), 5) : null).filter(Boolean);
+
+// ---------- picking a circuit ----------
+const list = document.getElementById('list'), byId = Object.fromEntries(WIRES.map(w => [w.id, w]));
+let picked = null, showLabels = true;
+list.innerHTML = CIRCUITS.map(c => `<button data-id="${c.id}" aria-pressed="false"><b>${c.name}</b>${
+  c.wires.map(w => `<span><i style="background:${byId[w].color}"></i>${c.id === 'ground' && w !== 'gnd' ? {brown:'sensor',orange:'red LED',blue:'yellow LED',white:'green LED'}[w]+' → − rail' : byId[w].text}</span>`).join('')}</button>`).join('');
+function dim(g, on) {
+  g.traverse(o => {
+    if (!o.isMesh || o.material.visible === false) return;
+    const m = o.material; m.userData.o ??= [m.opacity, m.transparent];
+    m.opacity = on ? .1 : m.userData.o[0];
+    if (m.transparent !== (on || m.userData.o[1])) { m.transparent = on || m.userData.o[1]; m.needsUpdate = true; }
+    m.depthWrite = !on; o.castShadow = !on && o.geometry.type !== 'PlaneGeometry';
+  });
+}
+function pick(id) {
+  picked = picked === id ? null : id;
+  const c = CIRCUITS.find(c => c.id === picked);
+  for (const w of WIRES) { dim(groups[w.id], c && !c.wires.includes(w.id)); w.tags.forEach(t => t.visible = !!c && c.wires.includes(w.id)); }
+  for (const p of ['dht', ...LEDS.map(L => L.id)]) dim(groups[p], c && c.id !== 'ground' && !c.parts.includes(p));
+  const lit = c ? c.parts[0] : 'ledG';                               // green is on when nothing is picked
+  for (const L of LEDS) { const on = L.id === lit; L.mat.emissiveIntensity = on ? .6 : 0; L.mat.color.set(L.color).multiplyScalar(on ? 1 : .5); L.light.intensity = on ? 260 : 0; }
+  for (const [k, s] of Object.entries(strips)) s.visible = !!c && (k === 'rail' ? c.wires.some(w => byId[w].to[0] === '-') : c.cols.includes(+k));
+  partLabels.forEach(l => l.visible = showLabels && !c);
+  for (const b of list.children) b.setAttribute('aria-pressed', b.dataset.id === picked);
+}
+list.onclick = e => { const b = e.target.closest('button'); if (b) pick(b.dataset.id); };
+
+const ray = new THREE.Raycaster(); let down;
+renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; setSpin(false); });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX-down[0], e.clientY-down[1]) > 5) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1, 1-(e.clientY-r.top)/r.height*2), camera);
+  const hit = ray.intersectObjects(WIRES.map(w => groups[w.id]), true).find(h => h.object.userData.wire);
+  const c = hit && CIRCUITS.find(c => c.wires.includes(hit.object.userData.wire));
+  if (c ? c.id !== picked : picked) pick(c ? c.id : picked);
+});
+
+// ---------- camera and buttons ----------
+const $ = id => document.getElementById(id);
+function look(azimuth, polar) {                                      // degrees; keeps the whole model in frame
+  const fit = Math.max(1, 1.25/camera.aspect), a = azimuth*Math.PI/180, p = polar*Math.PI/180, d = 345*fit;
+  controls.target.copy(CENTER);
+  camera.position.set(CENTER.x+d*Math.sin(p)*Math.sin(a), CENTER.y+d*Math.cos(p), CENTER.z+d*Math.sin(p)*Math.cos(a));
+  controls.maxDistance = Math.max(620, d*1.5); controls.update();
+}
+function setSpin(on) { controls.autoRotate = on; controls.autoRotateSpeed = 1.1; $('spin').setAttribute('aria-pressed', on); }
+$('spin').onclick = () => setSpin(!controls.autoRotate);
+$('labels').onclick = () => { showLabels = !showLabels; $('labels').setAttribute('aria-pressed', showLabels); partLabels.forEach(l => l.visible = showLabels && !picked); };
+$('front').onclick = () => { setSpin(false); look(0, 58); };
+$('top').onclick = () => { setSpin(false); look(0, 1); };
+function size() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h);
+  camera.aspect = w/h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(size).observe(view);
+size(); look(-24, 52); pick(null);
+setSpin(!matchMedia('(prefers-reduced-motion: reduce)').matches);
+$('wait').remove();
+const frame = () => { controls.update(); renderer.render(scene, camera); };
+renderer.setAnimationLoop(frame);
+window.zill = {renderer, scene, camera, look, pick, setSpin, frame};  // handy in the console
+</script>
+</body>
+</html>
