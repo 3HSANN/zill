@@ -82,3 +82,28 @@ def run_models():
     live = features_at(rows, i)
     fc, p = predict(live), alert_prob(live)
     return rows[i], live, fc, p, pick_led(fc, p), history(rows)
+
+# ---------- WBGT map: 7 x 9 weather points -> surrogate -> fine hex grid ----------
+LATS = np.linspace(25.10, 25.45, 7)
+LONS = np.linspace(55.10, 55.60, 9)
+# rough coastline, so no hexagons are drawn over the sea
+COAST_LAT = [25.10, 25.14, 25.20, 25.27, 25.34, 25.38, 25.45]
+COAST_LON = [55.15, 55.19, 55.24, 55.29, 55.37, 55.40, 55.47]
+
+def wbgt_map():
+    la, lo = np.meshgrid(LATS, LONS, indexing="ij")
+    q = {**PARAMS, "past_hours": 0, "forecast_hours": 1,       # only the current hour
+         "latitude":  ",".join(f"{v:.4f}" for v in la.ravel()),
+         "longitude": ",".join(f"{v:.4f}" for v in lo.ravel())}
+    r = requests.get(URL, params=q, timeout=30)
+    r.raise_for_status()
+    vals = [wbgt_at({k: v[0] for k, v in loc["hourly"].items()}) for loc in r.json()]
+    grid = np.array(vals).reshape(la.shape)
+
+    out = []
+    for i, lat in enumerate(np.arange(25.10, 25.45, 0.0078)):
+        row = [np.interp(lat, LATS, grid[:, j]) for j in range(len(LONS))]
+        for lon in np.arange(55.10, 55.60, 0.01) + (i % 2) * 0.005:   # shift every 2nd row
+            if lon >= np.interp(lat, COAST_LAT, COAST_LON):
+                out.append({"lat": lat, "lon": lon, "wbgt": float(np.interp(lon, LONS, row))})
+    return pd.DataFrame(out)

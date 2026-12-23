@@ -1,6 +1,9 @@
 import altair as alt
 import streamlit as st
 from zill_core import run_models
+import numpy as np
+import pydeck as pdk
+from zill_core import run_models, wbgt_map
 
 st.set_page_config(page_title="Zill", page_icon="🌡️", layout="wide")
 
@@ -35,3 +38,27 @@ chart = alt.Chart(long).mark_line(strokeWidth=3).encode(
                     scale=alt.Scale(domain=["Actual", "Forecast"], range=["#4FA3FF", "#FF9F43"])),
     tooltip=[alt.Tooltip("time:T", format="%d %b %H:%M"), "Series:N", alt.Tooltip("WBGT:Q", format=".1f")])
 st.altair_chart(chart)
+
+# ---------- heat map ----------
+@st.cache_data(ttl=3600)                # 63 locations, so only once an hour
+def get_map():
+    return wbgt_map()
+
+grid = get_map().copy()
+lo, hi = grid["wbgt"].min(), grid["wbgt"].max()
+t = (grid["wbgt"] - lo) / max(hi - lo, 0.1)          # 0 = coolest, 1 = hottest
+stops = [0, 0.33, 0.66, 1]                           # pale yellow -> orange -> red -> dark red
+grid["r"] = np.interp(t, stops, [255, 253, 240, 128]).astype(int)
+grid["g"] = np.interp(t, stops, [237, 160, 59, 0]).astype(int)
+grid["b"] = np.interp(t, stops, [160, 60, 32, 38]).astype(int)
+grid["height"] = 200 + 3000 * t
+grid["label"] = grid["wbgt"].map("{:.1f} °C".format)
+
+st.subheader("WBGT across Dubai and Sharjah")
+st.caption(f"Now: {lo:.1f} to {hi:.1f} °C. Weather at 63 points, interpolated. Drag to pan, right-drag to tilt.")
+layer = pdk.Layer("ColumnLayer", grid, get_position=["lon", "lat"], get_elevation="height",
+                  get_fill_color=["r", "g", "b", 120], radius=560, disk_resolution=6,
+                  angle=30, pickable=True)
+st.pydeck_chart(pdk.Deck(layers=[layer], map_provider="carto", map_style="dark",
+    initial_view_state=pdk.ViewState(latitude=25.27, longitude=55.38, zoom=9.8, pitch=45, bearing=-20),
+    tooltip={"text": "WBGT {label}"}))
